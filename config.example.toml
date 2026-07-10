@@ -32,8 +32,14 @@ max_entries = 256
 # image_dir = "/var/lib/asic-rs-mcp/firmware"
 
 [http]
-# bind = "127.0.0.1:8080"
+# Streamable HTTP transport (build with --features http, run with --transport http)
+bind = "127.0.0.1:8080"
+path = "/mcp"
 # token_env = "ASIC_RS_MCP_HTTP_TOKEN"
+# stateful = true
+# json_response = false
+# allowed_hosts = ["127.0.0.1:8080", "localhost:8080"]
+# allowed_origins = []
 
 [telemetry]
 enabled = false

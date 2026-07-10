@@ -13,7 +13,7 @@ This project was inspired by [s0kil/asic-rs-mcp](https://github.com/s0kil/asic-r
 | Base | Built on an earlier asic-rs / rmcp stack | Fresh implementation against asic-rs **0.7.2** and rmcp **2.2** |
 | Output | Plain strings | Structured `Json<T>` with MCP `outputSchema` on every tool |
 | Tool design | Many single-field getter tools | Selectable data fields, fleet polling, config plane |
-| Transport | stdio only | stdio (default); HTTP transport stubbed behind `http` feature |
+| Transport | stdio only | stdio (default); [Streamable HTTP](#streamable-http-transport) behind `http` feature |
 | Safety | Limited server-side gates | Read-only mode, destructive/firmware/raw gates, CIDR allowlist |
 | Telemetry | None | Per-tool spans; optional OTLP export |
 | License | MIT | Apache-2.0 (matching asic-rs) |
@@ -39,7 +39,7 @@ Every tool maps to one or two `asic-rs` calls. The server does not interpret min
 
 - Rust stable (edition 2024) — see [`rust-toolchain.toml`](rust-toolchain.toml)
 - Network access from the host running this server to miner VLANs/subnets
-- MCP host with stdio transport support (HTTP transport is planned)
+- MCP host with stdio transport support, or HTTP client support for remote deployments
 
 Pinned dependency: `asic-rs = 0.7.2` (the 0.7 line moves quickly; version pinning is intentional).
 
@@ -70,6 +70,57 @@ The server speaks MCP over stdio. Point your MCP host at the binary path and pas
 ```
 
 Add `"--read-only"` to the args array to force read-only mode regardless of config.
+
+## Streamable HTTP transport
+
+For the common mining deployment — MCP server on a host with routes to miner VLANs, LLM host elsewhere — build with the `http` feature and run with `--transport http`:
+
+```bash
+cargo build --release --features http
+export ASIC_RS_MCP_HTTP_TOKEN="$(openssl rand -hex 32)"
+./target/release/asic-rs-mcp \
+  --config config.toml \
+  --transport http \
+  --http-token "$ASIC_RS_MCP_HTTP_TOKEN"
+```
+
+This implements MCP [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http) (rmcp `StreamableHttpService`): stateful sessions with SSE streaming by default, optional JSON-only mode for simple clients.
+
+```toml
+[http]
+bind = "127.0.0.1:8080"          # default: loopback only
+path = "/mcp"
+token_env = "ASIC_RS_MCP_HTTP_TOKEN"
+stateful = true                  # MCP session IDs (default)
+json_response = false            # false = SSE streaming; true = JSON-only responses
+# allowed_hosts = ["127.0.0.1:8080", "mcp.internal.example:8080"]
+# allowed_origins = []
+```
+
+Clients connect to `http://<bind><path>` with `Authorization: Bearer <token>`.
+
+### HTTPS: optional, not in-process
+
+The server speaks **plain HTTP**. It does not terminate TLS itself — by design. Encryption is optional and should be provided externally:
+
+| Deployment | Recommendation |
+|---|---|
+| **Loopback** (`127.0.0.1`) | Plain HTTP is acceptable; bearer token still required |
+| **Private LAN / miner VLAN** | Bind to an internal address; restrict with firewall; plain HTTP acceptable only on an isolated segment |
+| **Tailscale / WireGuard overlay** | Bind to the tailnet IP; Tailscale provides wire-level encryption — plain HTTP over the overlay is a common pattern |
+| **Internet or untrusted networks** | **Mandatory TLS** at a reverse proxy (Caddy, nginx, Traefik) in front of the server |
+
+Example Caddy reverse proxy:
+
+```caddy
+mcp.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Run `asic-rs-mcp` bound to loopback; let Caddy handle HTTPS and public exposure.
+
+> **Warning:** This server can restart miners, change pool configs, and (when gates permit) factory-reset hardware. Treat HTTP like any other control-plane API: bearer token required, network isolation expected, TLS for anything beyond loopback or an encrypted overlay.
 
 ## Tool surface
 
@@ -205,7 +256,7 @@ Each tool handler emits one span (`mcp.tool`) with frozen fields: `tool`, `ip`, 
 | Feature | Default | Description |
 |---|---|---|
 | `stdio` | yes | MCP over stdin/stdout |
-| `http` | no | Streamable HTTP transport (stub) |
+| `http` | no | MCP Streamable HTTP with bearer auth |
 | `otel` | no | OTLP trace export |
 
 ## Safety
@@ -217,6 +268,7 @@ This server is a **capability provider**, not a production safety boundary.
 - Destructive, firmware, and raw tools are gated off by default.
 - Use `targets.allow` to restrict which subnets the server will touch.
 - Use `gates.read_only = true` (or `--read-only`) for monitoring-only deployments.
+- HTTP mode **requires a bearer token**; default bind is loopback. See [Streamable HTTP transport](#streamable-http-transport) for TLS and network guidance.
 
 ## Development
 
@@ -231,8 +283,9 @@ RUST_LOG=info cargo run -- --config config.example.toml
 
 ```
 src/
-├── main.rs          # CLI entry, tracing/OTel init
+├── main.rs          # CLI entry, tracing/OTel init, transport selection
 ├── server.rs        # MCP tool router (22 tools)
+├── http_transport.rs # Streamable HTTP + bearer auth (`http` feature)
 ├── config.rs        # TOML configuration model
 ├── auth.rs          # Credential resolution
 ├── cache.rs         # Miner handle cache (TTL + LRU)
@@ -245,7 +298,7 @@ src/
 
 ## Roadmap
 
-- [ ] HTTP transport with bearer auth (`http` feature)
+- [x] HTTP transport with bearer auth (`http` feature, Streamable HTTP)
 - [ ] `raw_api_command` passthrough wiring
 - [ ] Live hardware validation and MCP Inspector checklist
 - [ ] crates.io publish (`0.0.1`)

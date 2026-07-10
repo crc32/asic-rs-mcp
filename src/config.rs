@@ -200,9 +200,62 @@ impl Default for TelemetryConfig {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct HttpConfig {
+    /// Listen address, e.g. `127.0.0.1:8080`. Defaults to loopback when HTTP transport is used.
     pub bind: Option<String>,
+    /// MCP endpoint path. Defaults to `/mcp`.
+    pub path: Option<String>,
+    /// Bearer token for HTTP transport (prefer `token_env` in production).
     pub token: Option<String>,
+    /// Environment variable holding the bearer token.
     pub token_env: Option<String>,
+    /// Stateful streamable HTTP sessions (default true).
+    #[serde(default)]
+    pub stateful: Option<bool>,
+    /// Return JSON directly instead of SSE for simple request/response (default false).
+    #[serde(default)]
+    pub json_response: Option<bool>,
+    /// Allowed `Host` header values (per rmcp DNS-rebinding protection).
+    pub allowed_hosts: Option<Vec<String>>,
+    /// Allowed browser `Origin` headers (empty = no Origin validation).
+    pub allowed_origins: Option<Vec<String>>,
+}
+
+impl HttpConfig {
+    pub fn effective_bind(&self) -> String {
+        self.bind
+            .clone()
+            .unwrap_or_else(|| "127.0.0.1:8080".into())
+    }
+
+    pub fn effective_path(&self) -> String {
+        match &self.path {
+            None => "/mcp".into(),
+            Some(path) if path.starts_with('/') => path.clone(),
+            Some(path) => format!("/{path}"),
+        }
+    }
+
+    pub fn stateful_mode(&self) -> bool {
+        self.stateful.unwrap_or(true)
+    }
+
+    pub fn json_response_mode(&self) -> bool {
+        self.json_response.unwrap_or(false)
+    }
+
+    pub fn resolved_token<'a>(&'a self, override_token: Option<&'a str>) -> anyhow::Result<&'a str> {
+        if let Some(token) = override_token.filter(|t| !t.is_empty()) {
+            return Ok(token);
+        }
+        self.token
+            .as_deref()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "HTTP transport requires a bearer token via http.token, http.token_env, or --http-token"
+                )
+            })
+    }
 }
 
 impl Default for AppConfig {

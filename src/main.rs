@@ -2,8 +2,16 @@ use std::path::PathBuf;
 
 use asic_rs_mcp::{AppConfig, AsicRsMcpServer};
 use clap::Parser;
-use rmcp::{ServiceExt, transport::stdio};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+
+#[derive(Debug, Clone, clap::ValueEnum)]
+enum Transport {
+    /// MCP over stdin/stdout (default; Claude Desktop, Cursor)
+    Stdio,
+    /// MCP Streamable HTTP (requires `--features http` at build time)
+    #[cfg(feature = "http")]
+    Http,
+}
 
 #[derive(Debug, Parser)]
 #[command(name = "asic-rs-mcp", about = "MCP server for asic-rs miner management")]
@@ -12,9 +20,21 @@ struct Cli {
     #[arg(long, short = 'c')]
     config: Option<PathBuf>,
 
+    /// MCP transport: stdio or streamable HTTP
+    #[arg(long, value_enum, default_value_t = Transport::Stdio)]
+    transport: Transport,
+
     /// Force read-only mode (overrides config)
     #[arg(long)]
     read_only: bool,
+
+    /// HTTP listen address override (e.g. 127.0.0.1:8080)
+    #[arg(long)]
+    bind: Option<String>,
+
+    /// HTTP bearer token override (prefer http.token_env in config)
+    #[arg(long, env = "ASIC_RS_MCP_HTTP_TOKEN")]
+    http_token: Option<String>,
 }
 
 #[cfg(feature = "otel")]
@@ -126,9 +146,34 @@ async fn main() -> anyhow::Result<()> {
     #[cfg(not(feature = "otel"))]
     init_tracing(&config.telemetry)?;
 
-    let server = AsicRsMcpServer::new(config);
+    let server = AsicRsMcpServer::new(config.clone());
+
+    match cli.transport {
+        Transport::Stdio => run_stdio(server).await,
+        #[cfg(feature = "http")]
+        Transport::Http => {
+            asic_rs_mcp::http_transport::run(
+                server,
+                &config.http,
+                cli.bind.as_deref(),
+                cli.http_token.as_deref(),
+            )
+            .await
+        }
+    }
+}
+
+#[cfg(feature = "stdio")]
+async fn run_stdio(server: AsicRsMcpServer) -> anyhow::Result<()> {
+    use rmcp::{ServiceExt, transport::stdio};
+
     tracing::info!("starting asic-rs-mcp on stdio transport");
     let service = server.serve(stdio()).await?;
     service.waiting().await?;
     Ok(())
+}
+
+#[cfg(not(feature = "stdio"))]
+async fn run_stdio(_server: AsicRsMcpServer) -> anyhow::Result<()> {
+    anyhow::bail!("stdio transport is disabled; rebuild with --features stdio")
 }
