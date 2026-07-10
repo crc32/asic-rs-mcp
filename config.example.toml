@@ -1,0 +1,42 @@
+[credentials.default]
+username = "root"
+password = "root"
+
+[gates]
+read_only = false
+enable_destructive = false
+enable_firmware = false
+enable_raw = false
+
+[targets]
+allow = []
+
+[limits]
+scan_concurrency_max = 512
+fleet_concurrency_max = 64
+data_timeout_secs = 30
+control_timeout_secs = 60
+scan_timeout_secs = 300
+log_tail_max_lines = 1000
+max_power_watts = 10000
+listen_duration_max_secs = 300
+
+[output]
+show_pool_passwords = false
+
+[cache]
+ttl_secs = 600
+max_entries = 256
+
+[firmware]
+# image_dir = "/var/lib/asic-rs-mcp/firmware"
+
+[http]
+# bind = "127.0.0.1:8080"
+# token_env = "ASIC_RS_MCP_HTTP_TOKEN"
+
+[telemetry]
+enabled = false
+endpoint = "http://127.0.0.1:4317"
+sample_ratio = 1.0
+service_name = "asic-rs-mcp"

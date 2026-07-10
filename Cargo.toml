@@ -1,0 +1,63 @@
+[package]
+name = "asic-rs-mcp"
+version = "0.0.1"
+edition = "2024"
+description = "MCP server exposing the asic-rs miner management surface"
+license = "Apache-2.0"
+repository = "https://github.com/crc32/asic-rs-mcp"
+readme = "README.md"
+keywords = ["mcp", "asic", "mining", "asic-rs"]
+categories = ["command-line-utilities", "api-bindings"]
+
+[lib]
+name = "asic_rs_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "asic-rs-mcp"
+path = "src/main.rs"
+
+[features]
+default = ["stdio"]
+stdio = ["rmcp/transport-io"]
+http = ["rmcp/transport-streamable-http-server"]
+otel = [
+    "dep:tracing-opentelemetry",
+    "dep:opentelemetry",
+    "dep:opentelemetry_sdk",
+    "dep:opentelemetry-otlp",
+]
+
+[dependencies]
+asic-rs = "=0.7.2"
+rmcp = { version = "2.2", features = ["server", "macros", "schemars"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1.0"
+clap = { version = "4", features = ["derive", "env"] }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ipnet = "2"
+futures = "0.3"
+tokio-stream = "0.1"
+secrecy = "0.10"
+strum = { version = "0.27", features = ["derive"] }
+measurements = "0.11"
+toml = "0.8"
+anyhow = "1"
+tracing-opentelemetry = { version = "0.28", optional = true }
+opentelemetry = { version = "0.27", optional = true }
+opentelemetry_sdk = { version = "0.27", features = ["rt-tokio"], optional = true }
+opentelemetry-otlp = { version = "0.27", features = ["grpc-tonic"], optional = true }
+
+[dev-dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
