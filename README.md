@@ -259,4 +259,4 @@ src/
 
 ## License
 
-Apache-2.0 — matching [asic-rs](https://github.com/256foundation/asic-rs).
+Apache-2.0 — matching [asic-rs](https://github.com/256foundation/asic-rs). See [LICENSE](LICENSE).
